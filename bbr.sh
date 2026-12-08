@@ -387,6 +387,36 @@ EOF
 }
 
 # ────────────────────────── TCP 深度调优 ──────────────────────────
+ensure_nf_conntrack() {
+    local control_file="/proc/sys/net/netfilter/nf_conntrack_max"
+    local module_load_file="/etc/modules-load.d/99-tcp-tune.conf"
+
+    [[ -e "$control_file" ]] && return 0
+
+    if ! command -v modprobe >/dev/null 2>&1; then
+        warn "未找到 modprobe，无法自动加载 nf_conntrack 模块"
+        return 0
+    fi
+
+    info "检测到 conntrack 参数不可用，尝试加载 nf_conntrack 模块..."
+    if ! modprobe nf_conntrack; then
+        warn "nf_conntrack 模块加载失败，将跳过不可用的连接追踪参数"
+        return 0
+    fi
+
+    if [[ -e "$control_file" ]]; then
+        if install -d -m 0755 /etc/modules-load.d \
+            && { grep -Fxq "nf_conntrack" "$module_load_file" 2>/dev/null \
+                || printf 'nf_conntrack\n' >> "$module_load_file"; }; then
+            ok "nf_conntrack 已加载，并已配置为开机自动加载"
+        else
+            warn "nf_conntrack 已加载，但无法配置为开机自动加载"
+        fi
+    else
+        warn "模块已加载，但 conntrack 控制参数仍不可用"
+    fi
+}
+
 tcp_tune() {
     hr
     info "正在应用 TCP 深度调优..."
@@ -476,7 +506,8 @@ fs.nr_open                      = 100000000
 fs.file-max                     = 100000000
 EOF
 
-    # 使用兼容方式逐条写入（自动跳过不支持的参数）
+    # 缺少 conntrack 控制项时尝试加载模块，再逐条应用 sysctl 配置。
+    ensure_nf_conntrack
     sysctl_apply_file /etc/sysctl.d/99-tcp-tune.conf
 
     # 提升系统文件描述符限制（持久化）
