@@ -5,7 +5,7 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.2.0
+#   Version : 2.3.0
 #   Author  : VPS值得买
 #   测评网站    : https://vpszdm.com
 #=================================================
@@ -19,7 +19,8 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.2.0"
+sh_ver="2.3.0"
+SCRIPT_URL="https://raw.githubusercontent.com/nezha-rs/shell/main/bbr.sh"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
 info()    { echo -e "${BLUE}[INFO]${PLAIN}  $*"; }
@@ -958,6 +959,88 @@ install_masscan() {
     ok "Masscan 安装完成：/usr/local/bin/masscan"
 }
 
+install_dependency_bundle() {
+    hr
+    info "正在检查并安装增强依赖..."
+
+    if ! command -v apt-get >/dev/null 2>&1; then
+        error "此选项需要 apt-get，仅适用于 Debian/Ubuntu 系统"
+        return 1
+    fi
+
+    local packages=(
+        ca-certificates curl wget unzip sudo python3 python3-pip
+        build-essential libpcap-dev screen git
+        procps kmod util-linux mawk iputils-ping
+        iproute2 openssl passwd tar
+    )
+    local filesystem_type
+    filesystem_type="$(findmnt -no FSTYPE --target / 2>/dev/null || true)"
+    if [[ "$filesystem_type" == "btrfs" ]]; then
+        packages+=(btrfs-progs)
+    fi
+
+    export DEBIAN_FRONTEND=noninteractive
+    if ! apt-get update || ! apt-get install -y --no-install-recommends "${packages[@]}"; then
+        error "增强依赖安装失败"
+        return 1
+    fi
+
+    ok "增强依赖已安装或已是最新版本"
+}
+
+self_update() {
+    hr
+    info "正在检查脚本更新..."
+
+    if ! command -v curl >/dev/null 2>&1; then
+        error "未找到 curl，无法执行自更新"
+        return 1
+    fi
+
+    local update_file target current_script
+    update_file="$(mktemp "${TMPDIR:-/tmp}/bbr-update.XXXXXX")" || {
+        error "无法创建更新临时文件"
+        return 1
+    }
+
+    if ! curl -fsSL --retry 3 --connect-timeout 10 "$SCRIPT_URL" -o "$update_file"; then
+        rm -f -- "$update_file"
+        error "下载最新脚本失败"
+        return 1
+    fi
+
+    if ! bash -n "$update_file"; then
+        rm -f -- "$update_file"
+        error "下载的脚本未通过 Bash 语法检查"
+        return 1
+    fi
+
+    current_script="${BASH_SOURCE[0]:-$0}"
+    target="/usr/local/bin/bbr.sh"
+    if [[ -f "$current_script" && -w "$current_script" ]]; then
+        target="$current_script"
+    fi
+
+    if [[ -f "$target" ]] && cmp -s "$update_file" "$target"; then
+        rm -f -- "$update_file"
+        ok "当前已经是最新版本（${sh_ver}）"
+        return 0
+    fi
+
+    if ! install -m 0755 "$update_file" "$target"; then
+        rm -f -- "$update_file"
+        error "无法写入更新后的脚本：$target"
+        return 1
+    fi
+    rm -f -- "$update_file"
+
+    ok "脚本更新完成：$target"
+    if [[ "$target" != "$current_script" ]]; then
+        info "当前脚本通过远程临时方式运行，后续可使用：bash $target"
+    fi
+}
+
 enable_bbr_and_tcp_tune() {
     enable_bbr || return 1
     tcp_tune --yes
@@ -1200,15 +1283,17 @@ show_menu() {
     echo -e "  ${GREEN}2.${PLAIN}  配置 Swap（Debian 12+）"
     echo -e "  ${GREEN}3.${PLAIN}  部署 MiaoSpeed（Debian 12+）"
     echo -e "  ${GREEN}4.${PLAIN}  安装 Masscan（Debian / Ubuntu）"
-    echo -e "  ${GREEN}5.${PLAIN}  升级内核（Ubuntu / Debian）"
-    echo -e "  ${GREEN}6.${PLAIN}  升级内核（CentOS 7）"
-    echo -e "  ${GREEN}7.${PLAIN}  清理旧内核                    ${YELLOW}← 释放 /boot 空间${PLAIN}"
-    echo -e "  ${GREEN}8.${PLAIN}  查看当前系统状态"
+    echo -e "  ${GREEN}5.${PLAIN}  增强依赖安装（Debian / Ubuntu）"
+    echo -e "  ${GREEN}6.${PLAIN}  自更新脚本"
+    echo -e "  ${GREEN}7.${PLAIN}  升级内核（Ubuntu / Debian）"
+    echo -e "  ${GREEN}8.${PLAIN}  升级内核（CentOS 7）"
+    echo -e "  ${GREEN}9.${PLAIN}  清理旧内核                    ${YELLOW}← 释放 /boot 空间${PLAIN}"
+    echo -e "  ${GREEN}10.${PLAIN} 查看当前系统状态"
     echo ""
     echo -e "  ${GREEN}0.${PLAIN}  退出"
     echo ""
     hr
-    read -rp "  请输入选项 [0-8]: " choice
+    read -rp "  请输入选项 [0-10]: " choice
     echo ""
 
     case $choice in
@@ -1229,6 +1314,12 @@ show_menu() {
             install_masscan
             ;;
         5)
+            install_dependency_bundle
+            ;;
+        6)
+            self_update
+            ;;
+        7)
             if [[ "$OS" =~ debian|ubuntu ]]; then
                 check_boot_space
                 upgrade_kernel_debian
@@ -1238,7 +1329,7 @@ show_menu() {
                 error "此选项仅适用于 Ubuntu / Debian"
             fi
             ;;
-        6)
+        8)
             if [[ "$OS" =~ centos|rhel ]]; then
                 check_boot_space
                 upgrade_kernel_centos
@@ -1248,10 +1339,10 @@ show_menu() {
                 error "此选项仅适用于 CentOS / RHEL"
             fi
             ;;
-        7)
+        9)
             remove_old_kernels
             ;;
-        8)
+        10)
             show_status
             ;;
         0)
@@ -1260,7 +1351,7 @@ show_menu() {
             exit 0
             ;;
         *)
-            error "无效选项，请输入 0-8"
+            error "无效选项，请输入 0-10"
             ;;
     esac
 
