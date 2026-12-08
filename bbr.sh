@@ -5,7 +5,7 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.5.0
+#   Version : 2.6.0
 #   Author  : Community script
 #=================================================
 
@@ -18,7 +18,7 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.5.0"
+sh_ver="2.6.0"
 SCRIPT_URL="https://raw.githubusercontent.com/nezha-rs/shell/main/bbr.sh"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
@@ -1221,6 +1221,32 @@ remove_old_kernels() {
     fi
 }
 
+show_top_processes() {
+    local sort_key="$1"
+    local title="$2"
+
+    printf "\n  ${BOLD}${CYAN}进程占用（%s）${PLAIN}\n" "$title"
+    printf "  ${BLUE}%-8s %-10s %6s %6s %11s  %-s${PLAIN}\n" \
+        "PID" "USER" "CPU%" "MEM%" "实际内存" "COMMAND"
+    printf "  ${BLUE}%s${PLAIN}\n" "────────────────────────────────────────────────────────────"
+    ps -eo pid=,user=,%cpu=,%mem=,rss=,comm= --sort="$sort_key" 2>/dev/null \
+        | awk '
+            function format_rss(kb) {
+                if (kb >= 1048576) {
+                    return sprintf("%.2f GB", kb / 1048576)
+                }
+                if (kb >= 1024) {
+                    return sprintf("%.1f MB", kb / 1024)
+                }
+                return sprintf("%d KB", kb)
+            }
+            NR <= 5 {
+                printf "  %-8s %-10s %6s %6s %11s  %s\n", \
+                    $1, $2, $3, $4, format_rss($5), $6
+            }
+        '
+}
+
 # ────────────────────────── 系统状态展示 ──────────────────────────
 show_status() {
     hr
@@ -1287,11 +1313,9 @@ show_status() {
 
     if command -v ps >/dev/null 2>&1; then
         process_count=$(ps -e --no-headers 2>/dev/null | wc -l | tr -d ' ')
-        printf "  ${CYAN}%-18s${PLAIN} %s\n" "进程数量:" "${process_count:-未知}"
-        echo "  ${CYAN}进程占用（CPU 最高）:${PLAIN}"
-        ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu 2>/dev/null | awk 'NR <= 6 { print "    " $0 }'
-        echo "  ${CYAN}进程占用（内存最高）:${PLAIN}"
-        ps -eo pid,user,%cpu,%mem,comm --sort=-%mem 2>/dev/null | awk 'NR <= 6 { print "    " $0 }'
+        printf "\n  ${CYAN}%-18s${PLAIN} %s\n" "进程数量:" "${process_count:-未知}"
+        show_top_processes '-%cpu' 'CPU 最高'
+        show_top_processes '-%mem' '内存最高'
     fi
     hr
 }
@@ -1308,16 +1332,16 @@ show_menu() {
     echo -e "  ${GREEN}3.${PLAIN}  部署 MiaoSpeed（Debian 12+）"
     echo -e "  ${GREEN}4.${PLAIN}  安装 Masscan（Debian / Ubuntu）"
     echo -e "  ${GREEN}5.${PLAIN}  增强依赖安装（Debian / Ubuntu）"
-    echo -e "  ${GREEN}6.${PLAIN}  自更新脚本"
     echo -e "  ${GREEN}7.${PLAIN}  升级内核（Ubuntu / Debian）"
     echo -e "  ${GREEN}8.${PLAIN}  升级内核（CentOS 7）"
     echo -e "  ${GREEN}9.${PLAIN}  清理旧内核                    ${YELLOW}← 释放 /boot 空间${PLAIN}"
     echo -e "  ${GREEN}10.${PLAIN} 查看当前系统状态"
+    echo -e "  ${GREEN}99.${PLAIN} 自更新脚本"
     echo ""
     echo -e "  ${GREEN}0.${PLAIN}  退出"
     echo ""
     hr
-    read -rp "  请输入选项 [0-10]: " choice
+    read -rp "  请输入选项 [0-5,7-10,99]: " choice
     echo ""
 
     case $choice in
@@ -1325,7 +1349,7 @@ show_menu() {
             if check_kernel_native_bbr 2>/dev/null; then
                 enable_bbr_and_tcp_tune
             else
-                warn "当前内核不支持 BBR，请先选 5 或 6 升级内核"
+                warn "当前内核不支持 BBR，请先选 7 或 8 升级内核"
             fi
             ;;
         2)
@@ -1339,9 +1363,6 @@ show_menu() {
             ;;
         5)
             install_dependency_bundle
-            ;;
-        6)
-            self_update
             ;;
         7)
             if [[ "$OS" =~ debian|ubuntu ]]; then
@@ -1369,13 +1390,16 @@ show_menu() {
         10)
             show_status
             ;;
+        99)
+            self_update
+            ;;
         0)
             echo -e "${GREEN}  脚本已退出。${PLAIN}"
             echo ""
             exit 0
             ;;
         *)
-            error "无效选项，请输入 0-10"
+            error "无效选项，请输入 0-5、7-10 或 99"
             ;;
     esac
 
