@@ -5,7 +5,7 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.1.0
+#   Version : 2.2.0
 #   Author  : VPS值得买
 #   测评网站    : https://vpszdm.com
 #=================================================
@@ -19,7 +19,7 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.1.0"
+sh_ver="2.2.0"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
 info()    { echo -e "${BLUE}[INFO]${PLAIN}  $*"; }
@@ -901,6 +901,49 @@ run_debian12_miaospeed_deploy() {
     run_integrated_miaospeed_deploy
 }
 
+install_masscan() {
+    hr
+    info "正在安装 Masscan..."
+
+    if ! command -v apt-get >/dev/null 2>&1; then
+        error "此选项需要 apt-get，仅适用于 Debian/Ubuntu 系统"
+        return 1
+    fi
+
+    local build_base="${TMPDIR:-/tmp}"
+    if [[ ! -d "$build_base" || ! -w "$build_base" ]]; then
+        build_base=/tmp
+    fi
+    if [[ ! -d "$build_base" || ! -w "$build_base" ]]; then
+        error "找不到可写的临时目录"
+        return 1
+    fi
+
+    export DEBIAN_FRONTEND=noninteractive
+    if ! apt-get update || ! apt-get install -y git build-essential libpcap-dev; then
+        error "Masscan 编译依赖安装失败"
+        return 1
+    fi
+
+    if ! (
+        set -Eeuo pipefail
+        build_dir=""
+        build_dir="$(mktemp -d "${build_base%/}/masscan-build.XXXXXX")"
+        trap 'rm -rf -- "$build_dir"' EXIT
+
+        info "下载 Masscan 源码并开始编译..."
+        git clone --depth 1 https://github.com/robertdavidgraham/masscan.git "$build_dir/src"
+        make -C "$build_dir/src" -j"$(nproc)"
+        install -m 0755 "$build_dir/src/bin/masscan" /usr/local/bin/masscan
+        /usr/local/bin/masscan --version
+    ); then
+        error "Masscan 安装失败"
+        return 1
+    fi
+
+    ok "Masscan 安装完成：/usr/local/bin/masscan"
+}
+
 enable_bbr_and_tcp_tune() {
     enable_bbr || return 1
     tcp_tune --yes
@@ -1142,15 +1185,16 @@ show_menu() {
     echo -e "  ${GREEN}1.${PLAIN}  安装 / 启用 BBR 并 TCP 深度调优以及提高文件描述符限制  ${YELLOW}← 推荐先选此项${PLAIN}"
     echo -e "  ${GREEN}2.${PLAIN}  配置 Swap（Debian 12+）"
     echo -e "  ${GREEN}3.${PLAIN}  部署 MiaoSpeed（Debian 12+）"
-    echo -e "  ${GREEN}4.${PLAIN}  升级内核（Ubuntu / Debian）"
-    echo -e "  ${GREEN}5.${PLAIN}  升级内核（CentOS 7）"
-    echo -e "  ${GREEN}6.${PLAIN}  清理旧内核                    ${YELLOW}← 释放 /boot 空间${PLAIN}"
-    echo -e "  ${GREEN}7.${PLAIN}  查看当前系统状态"
+    echo -e "  ${GREEN}4.${PLAIN}  安装 Masscan（Debian / Ubuntu）"
+    echo -e "  ${GREEN}5.${PLAIN}  升级内核（Ubuntu / Debian）"
+    echo -e "  ${GREEN}6.${PLAIN}  升级内核（CentOS 7）"
+    echo -e "  ${GREEN}7.${PLAIN}  清理旧内核                    ${YELLOW}← 释放 /boot 空间${PLAIN}"
+    echo -e "  ${GREEN}8.${PLAIN}  查看当前系统状态"
     echo ""
     echo -e "  ${GREEN}0.${PLAIN}  退出"
     echo ""
     hr
-    read -rp "  请输入选项 [0-7]: " choice
+    read -rp "  请输入选项 [0-8]: " choice
     echo ""
 
     case $choice in
@@ -1158,7 +1202,7 @@ show_menu() {
             if check_kernel_native_bbr 2>/dev/null; then
                 enable_bbr_and_tcp_tune
             else
-                warn "当前内核不支持 BBR，请先选 4 或 5 升级内核"
+                warn "当前内核不支持 BBR，请先选 5 或 6 升级内核"
             fi
             ;;
         2)
@@ -1168,6 +1212,9 @@ show_menu() {
             run_debian12_miaospeed_deploy
             ;;
         4)
+            install_masscan
+            ;;
+        5)
             if [[ "$OS" =~ debian|ubuntu ]]; then
                 check_boot_space
                 upgrade_kernel_debian
@@ -1177,7 +1224,7 @@ show_menu() {
                 error "此选项仅适用于 Ubuntu / Debian"
             fi
             ;;
-        5)
+        6)
             if [[ "$OS" =~ centos|rhel ]]; then
                 check_boot_space
                 upgrade_kernel_centos
@@ -1187,10 +1234,10 @@ show_menu() {
                 error "此选项仅适用于 CentOS / RHEL"
             fi
             ;;
-        6)
+        7)
             remove_old_kernels
             ;;
-        7)
+        8)
             show_status
             ;;
         0)
@@ -1199,7 +1246,7 @@ show_menu() {
             exit 0
             ;;
         *)
-            error "无效选项，请输入 0-7"
+            error "无效选项，请输入 0-8"
             ;;
     esac
 
