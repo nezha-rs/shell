@@ -5,7 +5,7 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.6.0
+#   Version : 2.7.0
 #   Author  : Community script
 #=================================================
 
@@ -18,7 +18,7 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.6.0"
+sh_ver="2.7.0"
 SCRIPT_URL="https://raw.githubusercontent.com/nezha-rs/shell/main/bbr.sh"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
@@ -1021,9 +1021,8 @@ self_update() {
     rm -f -- "$update_file"
 
     ok "脚本更新完成：$target"
-    if [[ "$target" != "$current_script" ]]; then
-        info "当前脚本通过远程临时方式运行，后续可使用：bash $target"
-    fi
+    info "正在重新启动新版本..."
+    exec bash "$target"
 }
 
 enable_bbr_and_tcp_tune() {
