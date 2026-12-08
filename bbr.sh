@@ -933,11 +933,25 @@ install_masscan() {
 
         info "下载 Masscan 源码并开始编译..."
         git clone --depth 1 https://github.com/robertdavidgraham/masscan.git "$build_dir/src"
-        make -C "$build_dir/src" -j"$(nproc)"
+        # 浅克隆没有标签，显式设置版本字符串，避免 make 调用 git describe 报无标签提示。
+        make -C "$build_dir/src" -j"$(nproc)" GITVER=unknown
         install -m 0755 "$build_dir/src/bin/masscan" /usr/local/bin/masscan
-        /usr/local/bin/masscan --version
     ); then
         error "Masscan 安装失败"
+        return 1
+    fi
+
+    if [[ ! -x /usr/local/bin/masscan ]]; then
+        error "Masscan 可执行文件安装失败"
+        return 1
+    fi
+
+    # Masscan 的 --version 会在输出版本信息后返回退出码 1，这是其源码的既定行为。
+    local version_output
+    version_output="$(/usr/local/bin/masscan --version 2>&1 || true)"
+    printf '%s\n' "$version_output"
+    if [[ "$version_output" != *"Masscan version "* ]]; then
+        error "Masscan 版本校验失败"
         return 1
     fi
 
