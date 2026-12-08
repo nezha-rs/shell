@@ -5,9 +5,8 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.4.0
-#   Author  : VPS值得买
-#   测评网站    : https://vpszdm.com
+#   Version : 2.5.0
+#   Author  : Community script
 #=================================================
 
 # ────────────────────────── 颜色定义 ──────────────────────────
@@ -19,7 +18,7 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.4.0"
+sh_ver="2.5.0"
 SCRIPT_URL="https://raw.githubusercontent.com/nezha-rs/shell/main/bbr.sh"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
@@ -425,8 +424,7 @@ tcp_tune() {
 
     cat > /etc/sysctl.d/99-tcp-tune.conf <<'EOF'
 # ════════════════════════════════════════════
-#   TCP 深度调优 - by VPS值得买
-#   https://vpszdm.com
+#   TCP 深度调优
 # ════════════════════════════════════════════
 
 # ── TIME_WAIT ──────────────────────────────
@@ -1372,7 +1370,7 @@ show_menu() {
             show_status
             ;;
         0)
-            echo -e "${GREEN}  感谢使用 VPS值得买 BBR 脚本，再见！${PLAIN}"
+            echo -e "${GREEN}  脚本已退出。${PLAIN}"
             echo ""
             exit 0
             ;;
@@ -1403,12 +1401,5 @@ echo ""
 ok "预检查完成！"
 echo ""
 sleep 1
-
-# 智能判断：BBR 已启用且内核达标时，直接展示状态
-if check_bbr_status && check_kernel_native_bbr >/dev/null 2>&1; then
-    show_status
-    echo -e "${GREEN}  ✅  系统状态良好，可使用选项 1 应用 TCP 调优，或使用选项 2 / 3 配置 Debian 12+ 服务${PLAIN}"
-    echo ""
-fi
 
 show_menu
