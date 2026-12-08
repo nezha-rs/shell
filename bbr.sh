@@ -5,7 +5,7 @@ export PATH
 #=================================================
 #   System  : CentOS 6/7, Debian 8+, Ubuntu 16+
 #   Desc    : BBR一键加速 + TCP深度调优
-#   Version : 2.3.0
+#   Version : 2.4.0
 #   Author  : VPS值得买
 #   测评网站    : https://vpszdm.com
 #=================================================
@@ -19,7 +19,7 @@ CYAN='\033[0;96m'
 BOLD='\033[1m'
 PLAIN='\033[0m'
 
-sh_ver="2.3.0"
+sh_ver="2.4.0"
 SCRIPT_URL="https://raw.githubusercontent.com/nezha-rs/shell/main/bbr.sh"
 
 # ────────────────────────── 通用工具函数 ──────────────────────────
@@ -31,19 +31,6 @@ die()     { error "$*"; exit 1; }
 
 hr() {
     echo -e "${BLUE}──────────────────────────────────────────────────────${PLAIN}"
-}
-
-banner() {
-    echo -e "${CYAN}"
-    echo "  ╔══════════════════════════════════════════════════════╗"
-    echo "  ║                                                      ║"
-    echo "  ║     BBR 一键加速 + TCP 深度调优  v${sh_ver}           ║"
-    echo "  ║     适用于 CentOS 6/7 · Debian 8+ · Ubuntu 16+      ║"
-    echo "  ║                                                      ║"
-    echo "  ║     作者: VPS值得买   vpszdm.com         ║"
-    echo "  ║                                                      ║"
-    echo "  ╚══════════════════════════════════════════════════════╝"
-    echo -e "${PLAIN}"
 }
 
 # ────────────────────────── Root 权限检查 ──────────────────────────
@@ -1239,7 +1226,7 @@ remove_old_kernels() {
 # ────────────────────────── 系统状态展示 ──────────────────────────
 show_status() {
     hr
-    local bbr_status bbr_mod qdisc cc
+    local bbr_status bbr_mod qdisc cc memory_used memory_total memory_available swap_used swap_total process_count
     check_bbr_status  && bbr_status="${GREEN}✅ 已启用${PLAIN}" || bbr_status="${RED}❌ 未启用${PLAIN}"
     if lsmod | grep -q bbr; then
         bbr_mod="${GREEN}✅ 已加载（模块）${PLAIN}"
@@ -1268,13 +1255,52 @@ show_status() {
     else
         printf "  ${CYAN}%-18s${PLAIN} ${YELLOW}⬜ 未应用${PLAIN}\n" "TCP 调优:"
     fi
+
+    if command -v free >/dev/null 2>&1; then
+        memory_total=0
+        memory_used=0
+        memory_available=0
+        if ! read -r memory_total memory_used memory_available < <(
+            free -b | awk '/^Mem:/ { print $2, $3, $7 }'
+        ); then
+            memory_total=0
+            memory_used=0
+            memory_available=0
+        fi
+        swap_total=0
+        swap_used=0
+        if ! read -r swap_total swap_used < <(
+            free -b | awk '/^Swap:/ { print $2, $3 }'
+        ); then
+            swap_total=0
+            swap_used=0
+        fi
+        if [[ -n "$memory_total" && "$memory_total" -gt 0 ]]; then
+            printf "  ${CYAN}%-18s${PLAIN} %s\n" "内存占用:" "$(numfmt --to=iec --suffix=B "$memory_used" 2>/dev/null || printf '%sB' "$memory_used") / $(numfmt --to=iec --suffix=B "$memory_total" 2>/dev/null || printf '%sB' "$memory_total")（可用 $(numfmt --to=iec --suffix=B "$memory_available" 2>/dev/null || printf '%sB' "$memory_available")）"
+        else
+            printf "  ${CYAN}%-18s${PLAIN} %s\n" "内存占用:" "无法读取"
+        fi
+        if [[ -n "$swap_total" && "$swap_total" -gt 0 ]]; then
+            printf "  ${CYAN}%-18s${PLAIN} %s\n" "Swap 占用:" "$(numfmt --to=iec --suffix=B "$swap_used" 2>/dev/null || printf '%sB' "$swap_used") / $(numfmt --to=iec --suffix=B "$swap_total" 2>/dev/null || printf '%sB' "$swap_total")"
+        else
+            printf "  ${CYAN}%-18s${PLAIN} %s\n" "Swap 占用:" "未启用"
+        fi
+    fi
+
+    if command -v ps >/dev/null 2>&1; then
+        process_count=$(ps -e --no-headers 2>/dev/null | wc -l | tr -d ' ')
+        printf "  ${CYAN}%-18s${PLAIN} %s\n" "进程数量:" "${process_count:-未知}"
+        echo "  ${CYAN}进程占用（CPU 最高）:${PLAIN}"
+        ps -eo pid,user,%cpu,%mem,comm --sort=-%cpu 2>/dev/null | awk 'NR <= 6 { print "    " $0 }'
+        echo "  ${CYAN}进程占用（内存最高）:${PLAIN}"
+        ps -eo pid,user,%cpu,%mem,comm --sort=-%mem 2>/dev/null | awk 'NR <= 6 { print "    " $0 }'
+    fi
     hr
 }
 
 # ────────────────────────── 主菜单 ──────────────────────────
 show_menu() {
     clear
-    banner
     show_status
 
     echo -e "  ${BOLD}请选择操作：${PLAIN}"
@@ -1365,8 +1391,6 @@ show_menu() {
 #   入口：预检查 → 智能判断 → 主菜单
 # ════════════════════════════════════════════
 clear
-banner
-
 echo -e "${BLUE}  ◆ 执行环境预检查...${PLAIN}"
 echo ""
 
